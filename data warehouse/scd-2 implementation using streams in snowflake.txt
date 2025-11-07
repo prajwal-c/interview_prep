@@ -1,0 +1,65 @@
+drop stream stg_emp_stream_u;
+drop stream stg_emp_stream_i;
+drop table stg_emp
+
+
+create table stg_emp (
+emp_id int primary key,
+name varchar,
+salary int,
+department varchar,
+work_location varchar
+);
+
+create or replace stream stg_emp_stream_u on table stg_emp;
+create or replace stream stg_emp_stream_i on table stg_emp;
+
+insert into stg_emp
+values (1, 'Rahul Sharma', 92000, 'Admin', 'Bangalore'),
+       (2, 'Renuka Devi', 61000, 'Sales', 'Hyderabad'),
+       (3, 'Kamalesh', 59000, 'Sales', 'Chennai'),
+       (4, 'Arun Kumar', 74500, 'IT', 'Bangalore');
+
+select * from stg_emp
+
+select * from stg_emp_stream_u
+select * from stg_emp_stream_i
+
+create or replace table tgt_emp (
+emp_id int,
+name varchar,
+salary int,
+department varchar,
+work_location varchar,
+effective_datetime timestamp,
+expiry_datetime timestamp default to_timestamp_ntz('9999-12-31 00:00:00', 'yyyy-mm-dd hh24:mi:ss'),
+is_current boolean default true,
+primary key (emp_id, effective_datetime)
+);
+
+merge into tgt_emp t
+using stg_emp_stream_u s
+on t.emp_id = s.emp_id and is_current = true
+when matched and s.METADATA$ACTION = 'DELETE' and s.METADATA$ISUPDATE = 'TRUE'
+then update set t.expiry_datetime = current_timestamp, t.is_current = false
+when not matched and s.METADATA$ACTION = 'INSERT' and s.METADATA$ISUPDATE = 'FALSE'
+then insert(emp_id, name, salary, department, work_location, effective_datetime)
+     values(s.emp_id, s.name, s.salary, s.department, s.work_location, current_timestamp);
+
+insert into tgt_emp (emp_id, name, salary, department, work_location, effective_datetime)
+select emp_id, name, salary, department, work_location, current_timestamp
+from stg_emp_stream_i
+where METADATA$ACTION = 'INSERT' and METADATA$ISUPDATE = 'TRUE'
+
+
+
+select * from tgt_emp
+
+
+insert into stg_emp
+values (5, 'Deepika Kaur', 58000, 'IT', 'Pune');
+
+update stg_emp 
+set salary = 75000 where emp_id = 2;
+
+select * from stg_emp_stream
